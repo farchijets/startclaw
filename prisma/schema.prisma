@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -43,13 +43,10 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String? @db.Text
-  access_token      String? @db.Text
-  expires_at        Int?
+  refresh_token     String?  access_token      String?  expires_at        Int?
   token_type        String?
   scope             String?
-  id_token          String? @db.Text
-  session_state     String?
+  id_token          String?  session_state     String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -133,8 +130,7 @@ model InstanceLog {
   id         String   @id @default(cuid())
   instanceId String
   level      LogLevel @default(INFO)
-  message    String   @db.Text
-  metadata   Json?
+  message    String    metadata   Json?
   createdAt  DateTime @default(now())
 
   instance Instance @relation(fields: [instanceId], references: [id], onDelete: Cascade)

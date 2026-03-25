@@ -10,7 +10,7 @@ export interface User {
   emailVerified: Date | null;
   name: string | null;
   image: string | null;
-  passwordHash: string | null;
+  password: string | null;
   createdAt: Date;
   updatedAt: Date;
   subscription: Subscription | null;
