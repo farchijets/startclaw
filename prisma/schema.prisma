@@ -1,0 +1,294 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Auth Models (NextAuth compatible)
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?   // For credentials-based auth
+  role          UserRole  @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  instances     Instance[]
+  subscription  Subscription?
+  invoices      Invoice[]
+  apiKeys       ApiKey[]
+  auditLogs     AuditLog[]
+
+  // Stripe
+  stripeCustomerId String? @unique
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ============================================
+// OpenClaw Instance Models
+// ============================================
+
+model Instance {
+  id          String         @id @default(cuid())
+  name        String
+  subdomain   String         @unique   // e.g., "my-agent" -> my-agent.startclaw.com
+  status      InstanceStatus @default(PROVISIONING)
+  region      String         @default("us-east-1")
+  plan        PlanTier       @default(STARTER)
+
+  // OpenClaw config
+  openclawVersion String    @default("latest")
+  modelProvider   String    @default("anthropic")  // anthropic, openai, ollama
+  modelName       String    @default("claude-sonnet-4-5-20250514")
+
+  // Server details
+  ipAddress       String?
+  serverId        String?   // Cloud provider server ID
+  sshKeyId        String?
+  sslCertId       String?
+
+  // Resource limits
+  cpuCores        Int       @default(2)
+  memoryMb        Int       @default(4096)
+  storageMb       Int       @default(20480)
+
+  // Messaging channels
+  telegramBotToken  String?
+  discordBotToken   String?
+  slackWebhookUrl   String?
+  whatsappPhoneId   String?
+
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastActiveAt  DateTime?
+  provisionedAt DateTime?
+
+  // Relations
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs          InstanceLog[]
+  skills        InstanceSkill[]
+  metrics       InstanceMetric[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("instances")
+}
+
+model InstanceLog {
+  id         String   @id @default(cuid())
+  instanceId String
+  level      LogLevel @default(INFO)
+  message    String   @db.Text
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  instance Instance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, createdAt])
+  @@map("instance_logs")
+}
+
+model InstanceSkill {
+  id         String   @id @default(cuid())
+  instanceId String
+  skillName  String
+  enabled    Boolean  @default(true)
+  config     Json?
+  createdAt  DateTime @default(now())
+
+  instance Instance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@unique([instanceId, skillName])
+  @@map("instance_skills")
+}
+
+model InstanceMetric {
+  id         String   @id @default(cuid())
+  instanceId String
+  metricType String   // cpu_usage, memory_usage, requests, tokens_used
+  value      Float
+  recordedAt DateTime @default(now())
+
+  instance Instance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, metricType, recordedAt])
+  @@map("instance_metrics")
+}
+
+// ============================================
+// Billing Models
+// ============================================
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  stripeSubscriptionId String             @unique
+  stripePriceId        String
+  plan                 PlanTier           @default(STARTER)
+  status               SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  cancelAtPeriodEnd    Boolean            @default(false)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id              String        @id @default(cuid())
+  userId          String
+  stripeInvoiceId String        @unique
+  amount          Int           // Amount in cents
+  currency        String        @default("usd")
+  status          InvoiceStatus @default(PENDING)
+  pdfUrl          String?
+  createdAt       DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("invoices")
+}
+
+// ============================================
+// API Key Management
+// ============================================
+
+model ApiKey {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  keyHash     String   @unique  // Store hashed version
+  keyPrefix   String             // First 8 chars for identification
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_keys")
+}
+
+// ============================================
+// Audit Log
+// ============================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  resource  String
+  details   Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================
+// Enums
+// ============================================
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum InstanceStatus {
+  PROVISIONING
+  STARTING
+  RUNNING
+  STOPPED
+  ERROR
+  DESTROYING
+}
+
+enum PlanTier {
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+  TRIALING
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  FAILED
+  VOID
+}
+
+enum LogLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
